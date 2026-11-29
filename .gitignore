@@ -1,0 +1,12 @@
+# Build outputs
+g9daemon
+g9edid
+setmode
+app/G9Display
+app/coretest
+app/*.o
+app/build/
+# Runtime state
+DISABLED
+*.log
+.DS_Store
