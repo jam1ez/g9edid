@@ -4,17 +4,33 @@
 #include <IOKit/IOKitLib.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <ApplicationServices/ApplicationServices.h>
+#include <dlfcn.h>
 
 typedef CFTypeRef IOAVServiceRef;
 extern IOAVServiceRef IOAVServiceCreateWithService(CFAllocatorRef, io_service_t);
 extern IOReturn IOAVServiceCopyEDID(IOAVServiceRef, CFDataRef *);
 extern IOReturn IOAVServiceSetVirtualEDIDMode(IOAVServiceRef, uint32_t, CFDataRef);
+typedef CFTypeRef IOAVVideoInterfaceRef;
+extern IOAVVideoInterfaceRef IOAVVideoInterfaceCreateWithService(CFAllocatorRef, io_service_t);
+extern IOReturn IOAVVideoInterfaceGetLinkData(IOAVVideoInterfaceRef, void *);
 
 typedef struct { uint32_t modeNumber, flags, width, height, depth; uint8_t unk[170]; uint16_t freq; uint8_t more[16]; float density; } CGSMode;
 extern void CGSGetNumberOfDisplayModes(CGDirectDisplayID, int *);
 extern void CGSGetDisplayModeDescriptionOfLength(CGDirectDisplayID, int, CGSMode *, int);
 extern void CGSGetCurrentDisplayMode(CGDirectDisplayID, int *);
 extern CGError CGSConfigureDisplayMode(CGDisplayConfigRef, CGDirectDisplayID, int);
+
+// Name of the parent node up to the first ':', e.g. "dispext0". The AV service and the
+// video interface for one display port share this prefix.
+static void port_name(io_service_t s, char *out, size_t len) {
+    out[0] = 0; io_registry_entry_t p;
+    if (IORegistryEntryGetParentEntry(s, kIOServicePlane, &p)) return;
+    io_name_t n; IORegistryEntryGetName(p, n); IOObjectRelease(p);
+    char *colon = strchr(n, ':'); if (colon) *colon = 0;
+    strlcpy(out, n, len);
+}
+
+static char g9_port[64];
 
 static IOAVServiceRef find_g9(int *active, int *bytes) {
     io_iterator_t it; IOAVServiceRef found = NULL;
@@ -30,6 +46,7 @@ static IOAVServiceRef find_g9(int *active, int *bytes) {
                 if (n >= 128 && b[8] == 0x4c && b[9] == 0x2d && b[10] == 0x3c && b[11] == 0x77) {
                     if (active) *active = (n >= 384 && b[126] == 2 && b[256] == 0x70);
                     if (bytes) *bytes = (int)n;
+                    port_name(s, g9_port, sizeof g9_port);
                     found = av; av = NULL;
                 }
                 CFRelease(e);
@@ -59,10 +76,45 @@ static int find_mode(CGDirectDisplayID d, int w, int h, int hz) {
     return -1;
 }
 
+static void read_link(G9Status *out) {
+    if (!g9_port[0]) return;
+    io_iterator_t it;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("DCPAVVideoInterfaceProxy"), &it)) return;
+    io_service_t s;
+    while ((s = IOIteratorNext(it))) {
+        char port[64]; port_name(s, port, sizeof port);
+        if (!out->linkValid && strcmp(port, g9_port) == 0) {
+            IOAVVideoInterfaceRef v = IOAVVideoInterfaceCreateWithService(kCFAllocatorDefault, s);
+            uint32_t b[64]; memset(b, 0, sizeof b);
+            if (v && IOAVVideoInterfaceGetLinkData(v, b) == kIOReturnSuccess && b[12] > 0) {
+                out->linkValid = 1;
+                out->linkDepth = (int)b[2]; out->linkEncoding = (int)b[3];
+                out->linkColorimetry = (int)b[5]; out->linkEOTF = (int)b[6];
+                out->linkHTotal = (int)b[11]; out->linkVTotal = (int)b[19];
+            }
+            if (v) CFRelease(v);
+        }
+        IOObjectRelease(s);
+    }
+    IOObjectRelease(it);
+}
+
+static void read_hdr(G9Status *out, CGDirectDisplayID d) {
+    static bool (*sup)(CGDirectDisplayID), (*en)(CGDirectDisplayID);
+    static int loaded;
+    if (!loaded) {
+        loaded = 1;
+        void *h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
+        if (h) { sup = dlsym(h, "SLSDisplaySupportsHDRMode"); en = dlsym(h, "SLSDisplayIsHDRModeEnabled"); }
+    }
+    if (sup) out->hdrSupported = sup(d);
+    if (en) out->hdrEnabled = en(d);
+}
+
 void g9_status(G9Status *out) {
     memset(out, 0, sizeof *out);
     IOAVServiceRef av = find_g9(&out->overrideActive, &out->edidBytes);
-    if (av) { out->connected = 1; CFRelease(av); }
+    if (av) { out->connected = 1; CFRelease(av); read_link(out); }
     CGDirectDisplayID d = g9_display();
     out->displayID = d;
     if (!d) return;
@@ -77,6 +129,7 @@ void g9_status(G9Status *out) {
     CGSGetCurrentDisplayMode(d, &cur);
     out->nativeModeAvailable = target >= 0;
     out->atNative = target >= 0 && cur == target;
+    read_hdr(out, d);
 }
 
 int g9_apply_override(const char *path) {

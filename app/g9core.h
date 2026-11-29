@@ -11,6 +11,14 @@ typedef struct {
     double refreshHz;
     int nativeModeAvailable;  // 5120x1440 @ 60 1.0x listed
     int atNative;             // currently in that mode
+    int hdrSupported;         // SkyLight reports HDR capable
+    int hdrEnabled;           // HDR toggle on in System Settings
+    int linkValid;            // link data read from the G9's video interface
+    int linkDepth;            // bits per component on the wire
+    int linkEncoding;         // 2 = RGB, 3 = YCbCr 4:2:2 (observed values)
+    int linkColorimetry;      // 7 = BT.2020 (observed)
+    int linkEOTF;             // 0 = SDR, 2 = PQ (observed)
+    int linkHTotal, linkVTotal;
 } G9Status;
 
 void g9_status(G9Status *out);

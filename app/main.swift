@@ -177,6 +177,25 @@ struct PanelView: View {
         return ("Native 5120 × 1440", .green)
     }
 
+    // Link encoding values seen on this Mac: 2 = RGB (AOC, SDR), 3 = YCbCr 4:2:2 (G9, HDR).
+    func signal(_ s: G9Status) -> String {
+        guard s.linkValid != 0 else { return "—" }
+        let enc: String
+        switch s.linkEncoding {
+        case 2: enc = "RGB"
+        case 3: enc = "YCbCr 4:2:2"
+        default: enc = "encoding \(s.linkEncoding)"
+        }
+        var parts = ["\(s.linkDepth)-bit \(enc)"]
+        switch s.linkEOTF {
+        case 0: parts.append("SDR")
+        case 2: parts.append("PQ")
+        default: parts.append("EOTF \(s.linkEOTF)")
+        }
+        if s.linkColorimetry == 7 { parts.append("BT.2020") }
+        return parts.joined(separator: ", ")
+    }
+
     var body: some View {
         let s = model.status
         VStack(alignment: .leading, spacing: 10) {
@@ -196,6 +215,9 @@ struct PanelView: View {
                         tint: s.connected != 0 && s.overrideActive == 0 ? .red : nil)
                     Row(label: "5120 × 1440 mode", value: s.nativeModeAvailable != 0 ? "Available" : "Not listed")
                     Row(label: "Timing", value: "CVT-RB, 469.00 MHz of 594 MHz")
+                    Row(label: "HDR", value: s.displayID == 0 ? "—" :
+                        (s.hdrEnabled != 0 ? "On" : (s.hdrSupported != 0 ? "Off (supported)" : "Not supported")))
+                    Row(label: "Signal", value: signal(s))
                 }
             }
 

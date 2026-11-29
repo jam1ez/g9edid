@@ -25,7 +25,8 @@ The repo is expected at `~/Projects/g9edid` (the daemon and app read the EDID fi
 
 ## Menu bar app
 `/Applications/G9 Display.app` (source in `app/`, rebuild with `app/build.sh`).
-Shows resolution, override state, daemon state, reapply counts and recent log events, with buttons to
+Shows resolution, override state, HDR state, the signal on the wire (bit depth, RGB or YCbCr 4:2:2,
+SDR or PQ, BT.2020), daemon state, reapply counts and recent log events, with buttons to
 switch resolution, reapply or remove the override, pause auto-keep and restart the daemon.
 It is registered in Login Items (System Settings, General, Login Items).
 
@@ -38,6 +39,11 @@ It is registered in Login Items (System Settings, General, Login Items).
     rm ~/Library/LaunchAgents/local.g9edid.daemon.plist
     # then untick "Open at login" in the app, quit it, and trash /Applications/G9 Display.app
     ~/Projects/g9edid/g9edid off           # or unplug and replug the G9 cable
+
+## HDR
+HDR works at 5120x1440 @ 60. macOS sends 10-bit YCbCr 4:2:2, PQ, BT.2020. 10-bit RGB needs 553 MHz of
+active pixel rate; this HDMI 2.0 path allows 497.66 MHz (MaxActivePixelRate), so macOS falls back to 4:2:2.
+An HDMI 2.1 cable is needed for 10-bit RGB.
 
 ## Caveats
 - Uses undocumented Apple APIs; a macOS update can break it.
